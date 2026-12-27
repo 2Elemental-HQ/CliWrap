@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
 using System.Text;
 using PowerKit.Extensions;
 
@@ -22,7 +21,10 @@ public partial class ArgumentsBuilder
     public ArgumentsBuilder Add(string value, bool escape)
     {
         _buffer.AppendIfNotEmpty(' ');
-        _buffer.Append(escape ? Escape(value) : value);
+        if (escape && NeedsEscaping(value))
+            AppendEscaped(_buffer, value);
+        else
+            _buffer.Append(value);
 
         return this;
     }
@@ -138,12 +140,27 @@ public partial class ArgumentsBuilder
         // https://github.com/dotnet/runtime/blob/9a50493f9f1125fda5e2212b9d6718bc7cdbc5c0/src/libraries/System.Private.CoreLib/src/System/PasteArguments.cs#L10-L79
         // MIT License, .NET Foundation
 
-        // Short circuit if the argument is clean and doesn't need escaping
-        if (argument.Length > 0 && argument.All(c => !char.IsWhiteSpace(c) && c != '"'))
+        if (!NeedsEscaping(argument))
             return argument;
 
         var buffer = new StringBuilder();
+        AppendEscaped(buffer, argument);
+        return buffer.ToString();
+    }
 
+    private static bool NeedsEscaping(string argument)
+    {
+        foreach (var c in argument)
+        {
+            if (char.IsWhiteSpace(c) || c == '"')
+                return true;
+        }
+
+        return argument.Length == 0;
+    }
+
+    private static void AppendEscaped(StringBuilder buffer, string argument)
+    {
         buffer.Append('"');
 
         for (var i = 0; i < argument.Length; )
@@ -185,7 +202,5 @@ public partial class ArgumentsBuilder
         }
 
         buffer.Append('"');
-
-        return buffer.ToString();
     }
 }
