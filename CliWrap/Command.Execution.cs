@@ -183,28 +183,28 @@ public partial class Command
         // Used to trigger cancellation of the stdin pipe also when the process exits. The process may
         // exit without fully consuming all of the stdin data, so we want to avoid waiting for the
         // pipe to finish if there's nothing reading from it anymore.
-        // The built-in empty source has no pending writes or callbacks to cancel on exit.
-        using var stdinCts = ReferenceEquals(StandardInputPipe, PipeSource.Null)
-            ? null
-            : CancellationTokenSource.CreateLinkedTokenSource(
+        using var forcefulCancellationOrShutdownOrPanicOrExitCts =
+            CancellationTokenSource.CreateLinkedTokenSource(
                 forcefulCancellationOrShutdownOrPanicCts.Token
             );
-        var stdinToken = stdinCts?.Token ?? forcefulCancellationOrShutdownOrPanicCts.Token;
 
         // Kill the process when forceful termination (via cancellation or shutdown or panic) is requested
         await using var _1 = forcefulCancellationOrShutdownOrPanicCts
-            .Token.Register(static state => ((Process)state!).TryKill(), process)
+            .Token.Register(() => process.TryKill())
             .ToAsyncDisposable();
 
         // Send an interrupt signal to the process when graceful termination is requested
         await using var _2 = gracefulCancellationToken
-            .Register(static state => ((Process)state!).TryInterrupt(), process)
+            .Register(() => process.TryInterrupt())
             .ToAsyncDisposable();
 
         // Start piping streams in the background. In the event that any of the tasks fail,
         // the corresponding standard stream(s) will be closed, so there is no risk of a deadlock.
         // Output and error streams may legally outlive the process, so we don't cancel them on exit.
-        var stdInTask = PipeStandardInputAsync(process, stdinToken);
+        var stdInTask = PipeStandardInputAsync(
+            process,
+            forcefulCancellationOrShutdownOrPanicOrExitCts.Token
+        );
         var stdOutTask = PipeStandardOutputAsync(
             process,
             forcefulCancellationOrShutdownOrPanicCts.Token
@@ -226,62 +226,49 @@ public partial class Command
 
         try
         {
-            // With empty input and successful synchronous pipes, only the process is left.
-            // Custom sources may have registered exit callbacks even after finishing the copy.
-            if (
-                stdinCts is not null
-                || !stdInTask.IsCompletedSuccessfully
-                || !stdOutTask.IsCompletedSuccessfully
-                || !stdErrTask.IsCompletedSuccessfully
+            // Check on the background tasks as they complete
+            await foreach (
+                var completedTask in Task.WhenEach(stdInTask, stdOutTask, stdErrTask, processTask)
+                    .ConfigureAwait(false)
             )
             {
-                // Check on the background tasks as they complete
-                await foreach (
-                    var completedTask in Task.WhenEach(
-                            stdInTask,
-                            stdOutTask,
-                            stdErrTask,
-                            processTask
-                        )
-                        .ConfigureAwait(false)
+                // If the process task has finished, trigger the corresponding signal to cancel the
+                // stdin pipe task since the process can't read any more data from it.
+                if (completedTask == processTask)
+                {
+                    await forcefulCancellationOrShutdownOrPanicOrExitCts
+                        .CancelAsync()
+                        .ConfigureAwait(false);
+                }
+                // If a piping task failed while the process is still running, proactively terminate the process.
+                // It may continue running for a while even with the corresponding standard stream(s) closed, so
+                // we want to cut the wait short since we're going to throw an exception down the line anyway.
+                else if (
+                    (
+                        completedTask == stdInTask
+                        || completedTask == stdOutTask
+                        || completedTask == stdErrTask
+                    )
+                    && !completedTask.IsCompletedSuccessfully
+                    && !processTask.IsCompleted
                 )
                 {
-                    // If the process task has finished, trigger the corresponding signal to cancel the
-                    // stdin pipe task since the process can't read any more data from it.
-                    if (completedTask == processTask && stdinCts is not null)
-                    {
-                        await stdinCts.CancelAsync().ConfigureAwait(false);
-                    }
-                    // If a piping task failed while the process is still running, proactively terminate the process.
-                    // It may continue running for a while even with the corresponding standard stream(s) closed, so
-                    // we want to cut the wait short since we're going to throw an exception down the line anyway.
-                    else if (
-                        (
-                            completedTask == stdInTask
-                            || completedTask == stdOutTask
-                            || completedTask == stdErrTask
-                        )
-                        && !completedTask.IsCompletedSuccessfully
-                        && !processTask.IsCompleted
-                    )
-                    {
-                        await forcefulCancellationOrShutdownOrPanicCts
-                            .CancelAsync()
-                            .ConfigureAwait(false);
-                    }
+                    await forcefulCancellationOrShutdownOrPanicCts
+                        .CancelAsync()
+                        .ConfigureAwait(false);
                 }
-
-                // Join all tasks and propagate exceptions. If any of the tasks faulted, this will throw an aggregation
-                // of their exceptions. If some tasks failed while others were cancelled, then the failures take
-                // precedence and the cancellation exceptions will be suppressed. If none of the tasks failed but
-                // some or all were cancelled, then a single cancellation exception will be thrown.
-                await Task.WhenAll(stdInTask, stdOutTask, stdErrTask, processTask)
-                    .ConfigureAwait(false);
             }
+
+            // Join all tasks and propagate exceptions. If any of the tasks faulted, this will throw an aggregation
+            // of their exceptions. If some tasks failed while others were cancelled, then the failures take
+            // precedence and the cancellation exceptions will be suppressed. If none of the tasks failed but
+            // some or all were cancelled, then a single cancellation exception will be thrown.
+            await Task.WhenAll(stdInTask, stdOutTask, stdErrTask, processTask)
+                .ConfigureAwait(false);
         }
         catch (OperationCanceledException ex)
             when (ex.CancellationToken == forcefulCancellationOrShutdownOrPanicCts.Token
-                || ex.CancellationToken == stdinToken
+                || ex.CancellationToken == forcefulCancellationOrShutdownOrPanicOrExitCts.Token
             )
         {
             // Cancellation was either requested by the consumer or triggered internally. Consumer-initiated
@@ -408,11 +395,15 @@ public partial class Command
             // Apply user-provided configuration (must happen after resource policy)
             configureProcess?.Invoke(process);
 
-            static async Task<CommandResult> GetResultAsync(Task<int> task, DateTimeOffset start) =>
-                new(await task.ConfigureAwait(false), start, DateTimeOffset.Now);
-
-            var task = ExecuteAsync(process, forcefulCancellationToken, gracefulCancellationToken);
-            return new CommandTask<CommandResult>(GetResultAsync(task, startTime), processId);
+            return ExecuteAsync(process, forcefulCancellationToken, gracefulCancellationToken)
+                // Convert normal task to our task
+                .Pipe(task => new CommandTask<int>(task, processId))
+                // Transform the exit code into a proper result object
+                .Wrap(async task => new CommandResult(
+                    await task.ConfigureAwait(false),
+                    startTime,
+                    DateTimeOffset.Now
+                ));
         }
         catch
         {

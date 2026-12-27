@@ -49,11 +49,13 @@ public static partial class EventStreamCommandExtensions
                     PipeTarget.Merge(
                         command.StandardOutputPipe,
                         PipeTarget.ToDelegate(
-                            (line, innerCancellationToken) =>
-                                channel.TransmitAsync(
-                                    new StandardOutputCommandEvent(line),
-                                    innerCancellationToken
-                                ),
+                            async (line, innerCancellationToken) =>
+                                await channel
+                                    .TransmitAsync(
+                                        new StandardOutputCommandEvent(line),
+                                        innerCancellationToken
+                                    )
+                                    .ConfigureAwait(false),
                             standardOutputEncoding
                         )
                     )
@@ -63,11 +65,13 @@ public static partial class EventStreamCommandExtensions
                     PipeTarget.Merge(
                         command.StandardErrorPipe,
                         PipeTarget.ToDelegate(
-                            (line, innerCancellationToken) =>
-                                channel.TransmitAsync(
-                                    new StandardErrorCommandEvent(line),
-                                    innerCancellationToken
-                                ),
+                            async (line, innerCancellationToken) =>
+                                await channel
+                                    .TransmitAsync(
+                                        new StandardErrorCommandEvent(line),
+                                        innerCancellationToken
+                                    )
+                                    .ConfigureAwait(false),
                             standardErrorEncoding
                         )
                     )

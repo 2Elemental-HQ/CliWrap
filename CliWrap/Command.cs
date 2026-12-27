@@ -117,7 +117,7 @@ public partial class Command(
     /// </summary>
     [Pure]
     public Command WithArguments(IEnumerable<string> arguments, bool escape) =>
-        WithArguments(new ArgumentsBuilder().Add(arguments, escape).Build());
+        WithArguments(args => args.Add(arguments, escape));
 
     /// <inheritdoc cref="WithArguments(IEnumerable{string}, bool)" />
     // TODO: (breaking change) remove in favor of optional parameter
