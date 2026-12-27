@@ -1,10 +1,12 @@
 # Reduce command execution overhead
 
-One change set covers profiling, implementation and independent verification. This document describes the experiment and the conditions for accepting a patch. The fork starts at [prime a4788fc](https://github.com/Tyrrrz/CliWrap/commit/a4788fcee81176c718ecb2b03962393fcddf7480). Preserve the upstream copyright, MIT notice, authorship and existing tests.
+One change set covers profiling, implementation and independent verification. This document describes the experiment and the conditions for accepting a patch. The fork starts at [prime a4788fc](https://github.com/2Elemental-HQ/CliWrap/commit/a4788fcee81176c718ecb2b03962393fcddf7480). Preserve the upstream copyright, MIT notice, authorship and existing tests.
+
+**Review status.** [Measurements, failures and recommendations](perf/README.md) are available. The combined patch remains on hold pending a document validation failure, streaming regressions, Windows coverage and independent review.
 
 ## Compare the same work
 
-1. Pin the [3.12.0 source](https://github.com/Tyrrrz/CliWrap/commit/d248489423b8a600d7bac83668c82a9637fc95ee) and verify the corresponding released package. Compare it with the unchanged fork base, the proposed patch and a direct System.Diagnostics.Process control. Record compiler, runtime, operating system, CPU, options, artifact hashes and exactly which files differ. Build in Release and exercise isolated installs. Never substitute a different build under the same cached identity.
+1. Pin the [3.12.0 source](https://github.com/2Elemental-HQ/CliWrap/commit/d248489423b8a600d7bac83668c82a9637fc95ee) and verify the corresponding released package. Compare it with the unchanged fork base, the proposed patch and a direct System.Diagnostics.Process control. Record compiler, runtime, operating system, CPU, options, artifact hashes and exactly which files differ. Build in Release and exercise isolated installs. Never substitute a different build under the same cached identity.
 2. Reuse the upstream test and dummy executable projects. Use the same executable, input bytes, argument tokens, environment, working directory, output checks, cancellation and process cleanup semantics across implementations. Keep consumer glue identical where possible and measure its allocations separately. Do not silently drop pipe draining, validation or cleanup to gain speed.
 3. Profile before modifying code. Attribute managed allocations and CPU to command construction, argument handling, process launch, stream setup, copying, event delivery, cancellation and completion. Distinguish wrapper work from adapter work, runtime overhead and child execution. Establish the budget and paired comparisons before tuning. Attach the baseline even when an optimization fails.
 
