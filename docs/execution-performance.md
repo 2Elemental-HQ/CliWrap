@@ -2,7 +2,7 @@
 
 One change set covers profiling, implementation and independent verification. This document describes the experiment and the conditions for accepting a patch. The fork starts at [prime a4788fc](https://github.com/2Elemental-HQ/CliWrap/commit/a4788fcee81176c718ecb2b03962393fcddf7480). Preserve the upstream copyright, MIT notice, authorship and existing tests.
 
-**Review status.** [Measurements, failures and recommendations](perf/README.md) are available. The combined patch remains on hold pending a document validation failure, streaming regressions, Windows coverage and independent review.
+The current [argument-only candidate](perf/arguments/README.md) supersedes the [withdrawn combined experiment](perf/README.md). Windows and independent review remain open.
 
 ## Compare the same work
 

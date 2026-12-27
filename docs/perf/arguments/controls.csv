@@ -1,0 +1,5 @@
+expected,read,kind,offset
+8193,4096,earlyEOF,4096
+8193,8193,mismatch,4096
+8193,8194,extra,8193
+8193,8193,ok,-1

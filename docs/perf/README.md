@@ -1,4 +1,6 @@
-# Execution overhead review
+# Historical combined experiment
+
+**Current candidate:** [Isolated argument handling](arguments/README.md). The following review covers the withdrawn combined revision. Reproduce this first series at commit `873c131`.
 
 **Keep the draft open. Do not adopt the combined patch yet.** The strongest isolated result is argument formatting. The short-command path saves memory. One failed document and slower Linux streaming tails prevent a general recommendation.
 
