@@ -2,6 +2,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using CliWrap.Buffered;
+using CliWrap.Builders;
 
 namespace CliWrap.Tests;
 
@@ -44,5 +45,30 @@ public class ArgumentEscapingSpecs
 
         // Assert
         result.StandardOutput.Trim().Split(Separator).Should().Equal(arguments);
+    }
+
+    [Test]
+    public void I_can_mix_raw_and_escaped_arguments_without_changing_previous_results()
+    {
+        var builder = new ArgumentsBuilder().Add("raw value", false).Add("");
+        var first = builder.Build();
+        builder.Add("a\u2003b").Add("tail \\").Add("a\\\"b");
+        first.Should().Be("raw value \"\"");
+        builder.Build().Should().Be("raw value \"\" \"a\u2003b\" \"tail \\\\\" \"a\\\\\\\"b\"");
+    }
+
+    [Test, Timeout(15000)]
+    public async Task I_can_pass_an_enumerable_with_empty_quoted_and_unicode_arguments(
+        CancellationToken cancellationToken
+    )
+    {
+        string[] values = ["", "é 日", "a\\\"b", "tail \\", ""];
+        var cmd = Cli.Wrap(Dummy.Program.FilePath)
+            .WithArguments(["echo", "--separator", "|", "--", .. values]);
+
+        var result = await cmd.ExecuteBufferedAsync(cancellationToken);
+
+        result.StandardOutput.TrimEnd().Should().Be(string.Join("|", values));
+        result.StandardError.Should().BeEmpty();
     }
 }
